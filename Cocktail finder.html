@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cocktail Finder 🍹</title>
+<style>
+body { font-family:"Segoe UI", sans-serif; margin:0; padding:0; background: linear-gradient(120deg, #ffe6f0, #fff6e6); color:#333; }
+h1{text-align:center;color:#ff4d6d;margin:20px 0;font-size:2.5em;}
+h2{text-align:center;margin:30px 0;color:#444;}
+
+input, select, button {
+  padding:12px; margin:10px 0; width:100%; max-width:500px; font-size:16px; border-radius:12px; border:1px solid #ccc; box-sizing:border-box;
+}
+button {
+  background: linear-gradient(45deg,#ff4d6d,#ff7a5c); color:white; cursor:pointer; border:none; font-weight:bold; transition:0.3s;
+}
+button:hover { background: linear-gradient(45deg,#ff7a5c,#ff4d6d); }
+
+.autocomplete-suggestions {
+  border:1px solid #ccc; max-height:150px; overflow-y:auto; position:absolute; background:white; z-index:1000; width:calc(100% - 22px); border-radius:12px; box-shadow:0 3px 8px rgba(0,0,0,0.2);
+}
+.autocomplete-suggestion{padding:8px; cursor:pointer;}
+.autocomplete-suggestion:hover{background:#f0f0f0;}
+
+#results, #favorites {
+  margin:20px auto; max-width:900px; display:grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap:20px;
+}
+
+.cocktail {
+  background:white; padding:20px; border-radius:16px; box-shadow:0 6px 15px rgba(0,0,0,0.15); transition:transform 0.3s, box-shadow 0.3s;
+  border-left:6px solid #ccc; overflow:hidden;
+}
+.cocktail:hover{transform: translateY(-8px) scale(1.03); box-shadow:0 12px 25px rgba(0,0,0,0.25);}
+.cocktail h3{margin-top:0;font-size:1.4em;color:#ff4d6d;}
+.cocktail p{margin:5px 0; line-height:1.4;}
+
+.rum{border-left-color:#ff7a5c;}
+.gin{border-left-color:#4da6ff;}
+.whiskey{border-left-color:#b5651d;}
+.vodka{border-left-color:#9b59b6;}
+.other{border-left-color:#2ecc71;}
+
+.show-more-content{
+  grid-column:1/-1; 
+  max-height:0; 
+  overflow:hidden; 
+  transition:max-height 0.5s ease-in-out;
+}
+.show-more-content.active{ max-height:2000px; }
+
+.show-more-btn{
+  grid-column:1/-1; cursor:pointer; padding:12px; border:none; background:#ff4d6d; color:white; border-radius:12px; font-weight:bold; transition:0.3s;
+}
+.show-more-btn:hover{ background:#ff7a5c; }
+</style>
+</head>
+<body>
+<h1>🍸 Cocktail Finder</h1>
+
+<div style="position:relative; max-width:500px; margin:0 auto;">
+  <input type="text" id="ingredients" placeholder="Napiš ingredience (např. Havana, lime)">
+  <div id="autocomplete-container" class="autocomplete-suggestions"></div>
+</div>
+
+<div style="max-width:500px; margin:0 auto;">
+  <select id="language">
+    <option value="EN">English</option>
+    <option value="DE">Deutsch</option>
+    <option value="ES">Español</option>
+    <option value="FR">Français</option>
+    <option value="IT">Italiano</option>
+    <option value="ZH-HANS">中文 (简体)</option>
+    <option value="ZH-HANT">中文 (繁體)</option>
+  </select>
+  <button id="findBtn">🔍 Najít koktejly</button>
+  <button id="randomBtn">🎲 Náhodný koktejl</button>
+</div>
+
+<h2>Výsledky</h2>
+<div id="results"></div>
+<h2>Oblíbené koktejly ⭐</h2>
+<div id="favorites"></div>
+
+<script>
+let favorites = JSON.parse(localStorage.getItem('favorites')) || [];
+const synonyms = {"havana":"white rum","bacardi":"white rum","captain morgan":"spiced rum","coca cola":"cola","tonic":"tonic water","citron":"lemon","limetka":"lime","whisky":"whiskey"};
+
+const cocktails = [
+  { name: "Sex on the Beach", type: "vodka", ingredients: ["vodka","peach liqueur","orange juice","cranberry juice"], instructions:{EN:"Shake all ingredients with ice and strain into a glass."} },
+  { name: "Cuba Libre", type: "rum", ingredients: ["white rum","cola","lime"], instructions:{EN:"Build over ice in a highball glass, add lime wedge, and stir gently."} },   
+  { name: "Margarita", type: "other", ingredients: ["tequila", "lime juice", "triple sec"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Mojito", type: "rum", ingredients: ["white rum", "lime", "mint", "sugar", "soda water"], instructions: { EN: "Muddle mint and sugar, add lime juice and rum, top with soda water." } },
+  { name: "Negroni", type: "gin", ingredients: ["gin", "vermouth rosso", "campari"], instructions: { EN: "Stir ingredients with ice and strain into glass." } },
+  { name: "Old Fashioned", type: "whiskey", ingredients: ["bourbon", "sugar", "bitters", "orange peel"], instructions: { EN: "Muddle sugar and bitters, add bourbon and ice, stir, garnish with orange peel." } },
+  { name: "Daiquiri", type: "rum", ingredients: ["white rum", "lime juice", "sugar"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Piña Colada", type: "rum", ingredients: ["white rum", "coconut cream", "pineapple juice"], instructions: { EN: "Blend ingredients with ice until smooth." } },
+  { name: "Caipirinha", type: "rum", ingredients: ["cachaça", "lime", "sugar"], instructions: { EN: "Muddle lime and sugar, add cachaça and ice." } },
+  { name: "Mai Tai", type: "rum", ingredients: ["white rum", "dark rum", "lime juice", "curaçao", "orgeat syrup"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Gin and Tonic", type: "gin", ingredients: ["gin", "tonic water", "lime"], instructions: { EN: "Pour gin over ice, top with tonic, garnish with lime." } },
+  { name: "Tom Collins", type: "gin", ingredients: ["gin", "lemon juice", "sugar", "soda water"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Whiskey Sour", type: "whiskey", ingredients: ["bourbon", "lemon juice", "sugar", "egg white"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Manhattan", type: "whiskey", ingredients: ["rye whiskey", "vermouth rosso", "bitters"], instructions: { EN: "Stir ingredients with ice and strain into glass." } },
+  { name: "Moscow Mule", type: "vodka", ingredients: ["vodka", "lime juice", "ginger beer"], instructions: { EN: "Build over ice in a copper mug, garnish with lime." } },
+  { name: "Bloody Mary", type: "vodka", ingredients: ["vodka", "tomato juice", "lemon juice", "spices"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Cosmopolitan", type: "vodka", ingredients: ["vodka", "triple sec", "cranberry juice", "lime juice"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Espresso Martini", type: "vodka", ingredients: ["vodka", "coffee liqueur", "espresso"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Long Island Iced Tea", type: "other", ingredients: ["vodka", "gin", "rum", "tequila", "triple sec", "lime juice", "cola"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Tequila Sunrise", type: "other", ingredients: ["tequila", "orange juice", "grenadine"], instructions: { EN: "Pour tequila and orange juice over ice, add grenadine slowly." } },
+  { name: "Aperol Spritz", type: "aperol", ingredients: ["Aperol", "prosecco", "soda water"], instructions: { EN: "Build over ice in a glass, garnish with orange slice." } },
+  { name: "Mai Tai", type: "rum", ingredients: ["white rum", "dark rum", "lime juice", "orgeat syrup", "curaçao"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Mint Julep", type: "whiskey", ingredients: ["bourbon", "mint", "sugar", "water"], instructions: { EN: "Muddle mint and sugar, add bourbon and water, stir." } },
+  { name: "Sazerac", type: "whiskey", ingredients: ["rye whiskey", "absinthe", "sugar", "bitters"], instructions: { EN: "Stir ingredients with ice and strain into glass." } },
+  { name: "French 75", type: "gin", ingredients: ["gin", "lemon juice", "sugar", "champagne"], instructions: { EN: "Shake ingredients with ice and strain into glass, top with champagne." } },
+  { name: "Sidecar", type: "other", ingredients: ["brandy", "triple sec", "lemon juice"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Tomato Martini", type: "vodka", ingredients: ["vodka", "tomato juice", "lemon juice", "spices"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Pisco Sour", type: "other", ingredients: ["pisco", "lemon juice", "sugar", "egg white"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Paloma", type: "other", ingredients: ["tequila", "grapefruit soda", "lime juice"], instructions: { EN: "Build over ice in a glass, garnish with lime." } },
+  { name: "Gin Fizz", type: "gin", ingredients: ["gin", "lemon juice", "sugar", "soda water"], instructions: { EN: "Shake ingredients with ice and strain into glass, top with soda water." } },
+  { name: "Rum Punch", type: "rum", ingredients: ["rum", "pineapple juice", "orange juice", "grenadine"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Mai Tai", type: "rum", ingredients: ["white rum", "dark rum", "lime juice", "orgeat syrup", "curaçao"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Gin Martini", type: "gin", ingredients: ["gin", "dry vermouth"], instructions: { EN: "Stir ingredients with ice and strain into glass." } },
+  { name: "Vodka Martini", type: "vodka", ingredients: ["vodka", "dry vermouth"], instructions: { EN: "Stir ingredients with ice and strain into glass." } },
+  { name: "Tom Collins", type: "gin", ingredients: ["gin", "lemon juice", "sugar", "soda water"], instructions: { EN: "Shake ingredients with ice and strain into glass, top with soda water." } },
+  { name: "Whiskey Smash", type: "whiskey", ingredients: ["whiskey", "lemon", "mint", "sugar"], instructions: { EN: "Muddle lemon, mint, and sugar, add whiskey and ice, stir." } },
+  { name: "Gin Rickey", type: "gin", ingredients: ["gin", "lime juice", "soda water"], instructions: { EN: "Build over ice in a glass, top with soda water." } },
+  { name: "Rum Runner", type: "rum", ingredients: ["rum", "banana liqueur", "blackberry liqueur", "orange juice", "grenadine"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Zombie", type: "rum", ingredients: ["light rum", "dark rum", "lime juice", "apricot brandy", "grenadine", "bitters", "absinthe"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Mai Tai", type: "rum", ingredients: ["white rum", "dark rum", "lime juice", "orgeat syrup", "curaçao"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Gin and Tonic", type: "gin", ingredients: ["gin", "tonic water", "lime"], instructions: { EN: "Build over ice in a glass, top with tonic water, garnish with lime." } },
+  { name: "Whiskey Sour", type: "whiskey", ingredients: ["bourbon", "lemon juice", "sugar", "egg white"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Margarita", type: "other", ingredients: ["tequila", "lime juice", "triple sec"], instructions: { EN: "Shake ingredients with ice and strain into glass." } },
+  { name: "Mojito", type: "rum", ingredients: ["white rum", "lime", "mint", "sugar", "soda water"], instructions: { EN: "Muddle mint and sugar, add lime juice and rum, top with soda water." } }, 
+
+];
+
+const ingredientsList = Array.from(new Set(cocktails.flatMap(c=>c.ingredients))).sort();
+
+function autocomplete(){
+  const input = document.getElementById("ingredients").value.toLowerCase();
+  const container = document.getElementById("autocomplete-container");
+  container.innerHTML="";
+  if(!input) return;
+  const suggestions = ingredientsList.filter(i=>i.includes(input)).slice(0,10);
+  suggestions.forEach(s=>{
+    const div = document.createElement("div");
+    div.className="autocomplete-suggestion";
+    div.textContent = s;
+    div.addEventListener("click",()=> {
+      const inp = document.getElementById("ingredients");
+      const parts = inp.value.split(",").map(i=>i.trim()).filter(i=>i);
+      if(!parts.includes(s)) parts.push(s);
+      inp.value = parts.join(", ");
+      container.innerHTML="";
+    });
+    container.appendChild(div);
+  });
+}
+
+function renderCocktail(c,parent,lang){
+  const input = document.getElementById("ingredients").value.toLowerCase();
+  const userIngredients = input.split(",").map(i=>i.trim());
+  const missing = c.ingredients.filter(ing=>!userIngredients.includes(ing));
+  const recipe = c.instructions[lang]||c.instructions["EN"];
+  const div = document.createElement("div");
+  div.className = "cocktail " + c.type;
+  div.innerHTML = `<h3>${c.name} ${favorites.includes(c.name)?"⭐":""}</h3>
+    <p><strong>Ingredience:</strong> ${c.ingredients.join(", ")}</p>
+    <p><strong>Postup:</strong> ${recipe}</p>
+    ${missing.length>0?`<p style="color:orange;"><strong>Chybí ti:</strong> ${missing.join(", ")}</p>`:`<p style="color:green;"><strong>Můžeš udělat hned!</strong></p>`}`;
+  const favBtn = document.createElement("button");
+  favBtn.textContent = favorites.includes(c.name)?'❌ Odebrat':'⭐ Přidat do oblíbených';
+  favBtn.addEventListener("click",()=>toggleFavorite(c.name));
+  div.appendChild(favBtn);
+  parent.appendChild(div);
+}
+
+function findCocktails(){
+  const input = document.getElementById("ingredients").value.toLowerCase();
+  const userIngredients = input.split(",").map(i=>i.trim()).map(i=>synonyms[i]||i).filter(i=>i);
+  const lang = document.getElementById("language").value;
+  const resultsDiv = document.getElementById("results");
+  resultsDiv.innerHTML="";
+  if(userIngredients.length===0){ resultsDiv.innerHTML="<p>Zadej ingredience 🍸</p>"; return; }
+  
+  const filtered = cocktails.filter(c=>c.ingredients.some(ing=>userIngredients.includes(ing)));
+  if(filtered.length===0){ resultsDiv.innerHTML="<p>Žádný koktejl nebyl nalezen 🍹</p>"; return; }
+
+  const classicMatches = filtered.filter(c=>["rum","gin","whiskey","vodka"].includes(c.type));
+  const otherMatches = filtered.filter(c=>!["rum","gin","whiskey","vodka"].includes(c.type));
+
+  classicMatches.forEach(c=>renderCocktail(c,resultsDiv,lang));
+
+  if(otherMatches.length>0){
+    const moreDiv = document.createElement("div");
+    const btn = document.createElement("button");
+    btn.textContent = "➡️ Show more";
+    btn.className="show-more-btn";
+    const hiddenDiv = document.createElement("div");
+    hiddenDiv.className="show-more-content";
+    otherMatches.forEach(c=>renderCocktail(c,hiddenDiv,lang));
+    btn.addEventListener("click",()=>{ hiddenDiv.classList.add("active"); btn.style.display="none"; });
+    moreDiv.appendChild(btn);
+    moreDiv.appendChild(hiddenDiv);
+    resultsDiv.appendChild(moreDiv);
+  }
+}
+
+function toggleFavorite(name){
+  if(favorites.includes(name)){ favorites=favorites.filter(f=>f!==name); } 
+  else{ favorites.push(name); }
+  localStorage.setItem('favorites',JSON.stringify(favorites));
+  findCocktails();
+  displayFavorites();
+}
+
+function displayFavorites(){
+  const favDiv=document.getElementById("favorites");
+  favDiv.innerHTML="";
+  if(favorites.length===0){ favDiv.innerHTML="<p>Žádné oblíbené koktejly.</p>"; return; }
+  favorites.forEach(f=>{
+    const c = cocktails.find(d=>d.name===f);
+    if(!c) return;
+    renderCocktail(c,favDiv,"EN");
+  });
+}
+
+function randomCocktail(){
+  const c = cocktails[Math.floor(Math.random()*cocktails.length)];
+  const resultsDiv = document.getElementById("results");
+  const lang = document.getElementById("language").value;
+  resultsDiv.innerHTML="";
+  renderCocktail(c,resultsDiv,lang);
+}
+
+document.getElementById("findBtn").addEventListener("click",findCocktails);
+document.getElementById("randomBtn").addEventListener("click",randomCocktail);
+document.getElementById("ingredients").addEventListener("input",autocomplete);
+displayFavorites();
+</script>
+</body>
+</html>
